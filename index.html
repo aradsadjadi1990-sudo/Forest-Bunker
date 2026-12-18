@@ -1,0 +1,306 @@
+
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Forest Bunker</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#17251c;color:white;font-family:Arial;overflow:hidden;touch-action:none}
+canvas{width:100vw;height:100dvh;display:block;image-rendering:pixelated}
+#hud{position:absolute;top:8px;left:8px;right:8px;display:none;justify-content:space-between;gap:5px}
+.panel{background:#17251dee;border:2px solid #8eaa76;padding:8px;border-radius:5px;font-size:13px}
+#joystick{display:none;position:absolute;bottom:22px;left:20px;width:112px;height:112px;border:3px solid #d5d9ae;background:#ffffff30;border-radius:50%}
+#stick{position:absolute;width:42px;height:42px;background:#d8d5ae;border:3px solid #58634a;left:32px;top:32px;border-radius:5px}
+#shoot,#reload{display:none;position:absolute;right:24px;border:3px solid #e8dfb8;border-radius:6px;color:white;font-weight:bold}
+#shoot{bottom:28px;width:85px;height:85px;background:#a64038;font-size:17px}
+#reload{bottom:125px;background:#455d42;padding:12px}
+#menu{position:absolute;inset:0;background:linear-gradient(#142a20dd,#18261fee);display:flex;align-items:center;justify-content:center;padding:20px}
+.card{width:min(420px,100%);background:#263d2b;border:4px solid #a6b981;box-shadow:7px 7px #101b14;padding:20px;text-align:center;border-radius:5px}
+h1{font-size:30px;color:#d9e7a5;text-shadow:3px 3px #4c6744;margin:5px}
+h2{color:#e1e9b5}
+p{line-height:1.8;color:#e3e5d1;font-size:14px}
+button{font-family:Arial;cursor:pointer}
+.action{width:100%;padding:14px;margin-top:12px;background:#799b52;color:white;border:3px solid #c5d59a;font-size:17px;font-weight:bold;border-radius:4px}
+.small{font-size:12px;color:#aabd94}
+#message{position:absolute;top:42%;width:100%;text-align:center;font-size:22px;font-weight:bold;pointer-events:none;text-shadow:2px 2px #111}
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+ <div class="panel">❤️ <span id="hp">100</span></div>
+ <div class="panel">🔫 <span id="ammo">12</span>/12</div>
+ <div class="panel">🧟 موج <span id="wave">1</span></div>
+</div>
+
+<div id="joystick"><div id="stick"></div></div>
+<button id="shoot">شلیک</button>
+<button id="reload">خشاب</button>
+<div id="message"></div>
+
+<div id="menu">
+ <div class="card">
+  <h1>🌲 FOREST BUNKER</h1>
+  <p class="small">PIXEL SURVIVAL · VERSION 0.1</p>
+  <div id="tutorial">
+   <h2>📖 آموزش بازمانده</h2>
+   <p>🕹️ با جوی‌استیک سمت چپ حرکت کن.</p>
+   <p>🔫 با دکمه سمت راست شلیک کن.</p>
+   <p>📦 مهمات محدود هستند؛ خشابت را مدیریت کن.</p>
+   <p>❤️ مراقب جان خودت باش و اجازه نده زامبی‌ها نزدیک شوند.</p>
+   <p>🎯 هدفت زنده ماندن در جنگل است!</p>
+  </div>
+  <button class="action" id="start">شروع بازی</button>
+  <p class="small">آموزش را می‌توانی دوباره از منو ببینی.</p>
+ </div>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const CW=320,CH=560;
+canvas.width=CW;canvas.height=CH;
+ctx.imageSmoothingEnabled=false;
+
+let player={x:160,y:280,hp:100,ammo:12};
+let zombies=[],bullets=[],trees=[];
+let wave=1,kills=0,playing=false,dead=false;
+let joy={x:0,y:0};
+let shooting=false,lastShot=0,reloading=false;
+let camera={x:0,y:0};
+
+function rand(a,b){return Math.random()*(b-a)+a}
+
+for(let i=0;i<130;i++){
+ trees.push({x:rand(-900,900),y:rand(-1300,1300),s:rand(12,21)});
+}
+
+function spawnZombie(){
+ let a=rand(0,Math.PI*2);
+ let d=rand(250,380);
+ zombies.push({
+  x:player.x+Math.cos(a)*d,
+  y:player.y+Math.sin(a)*d,
+  hp:2,speed:rand(24,36)+wave*2,
+  phase:rand(0,10)
+ });
+}
+
+function startGame(){
+ player={x:160,y:280,hp:100,ammo:12};
+ zombies=[];bullets=[];
+ wave=1;kills=0;dead=false;playing=true;
+ for(let i=0;i<5;i++)spawnZombie();
+ document.getElementById("menu").style.display="none";
+ document.getElementById("hud").style.display="flex";
+ document.getElementById("joystick").style.display="block";
+ document.getElementById("shoot").style.display="block";
+ document.getElementById("reload").style.display="block";
+ document.getElementById("message").textContent="";
+}
+
+document.getElementById("start").onclick=startGame;
+
+function forestTile(x,y){
+ let n=Math.abs(Math.floor(x/32)*17+Math.floor(y/32)*31)%5;
+ return ["#527344","#567849","#4e7041","#5a7a48","#4b6c3e"][n];
+}
+
+function drawTree(x,y,s){
+ ctx.fillStyle="#59402b";
+ ctx.fillRect(x-3,y+2,7,9);
+ ctx.fillStyle="#183f27";
+ ctx.fillRect(x-s/2,y-s/2,s,s);
+ ctx.fillStyle="#28603a";
+ ctx.fillRect(x-s/2+3,y-s/2+3,s-6,s-6);
+ ctx.fillStyle="#44804a";
+ ctx.fillRect(x-s/2+6,y-s/2+4,4,4);
+}
+
+function drawCharacter(x,y,color){
+ ctx.fillStyle="#243b27";
+ ctx.fillRect(x-7,y+8,14,4);
+ ctx.fillStyle="#293d4d";
+ ctx.fillRect(x-6,y+2,12,10);
+ ctx.fillStyle=color;
+ ctx.fillRect(x-6,y-8,12,11);
+ ctx.fillStyle="#edc99c";
+ ctx.fillRect(x-5,y-12,10,7);
+ ctx.fillStyle="#27352a";
+ ctx.fillRect(x-5,y-13,10,3);
+ ctx.fillStyle="#fff";
+ ctx.fillRect(x-3,y-9,2,2);
+ ctx.fillRect(x+2,y-9,2,2);
+}
+
+function draw(){
+ ctx.fillStyle="#527344";
+ ctx.fillRect(0,0,CW,CH);
+
+ ctx.save();
+ ctx.translate(CW/2-player.x,CH/2-player.y);
+
+ // زمین پیکسلی
+ for(let x=-1000;x<1000;x+=32){
+  for(let y=-1300;y<1300;y+=32){
+   ctx.fillStyle=forestTile(x,y);
+   ctx.fillRect(x,y,32,32);
+   ctx.fillStyle="#6b8750";
+   ctx.fillRect(x+8,y+12,3,3);
+  }
+ }
+
+ // درخت‌ها
+ for(let t of trees)drawTree(t.x,t.y,t.s);
+
+ // گلوله‌ها
+ ctx.fillStyle="#f8e29a";
+ for(let b of bullets)ctx.fillRect(b.x-2,b.y-2,5,5);
+
+ // زامبی‌ها
+ for(let z of zombies){
+  ctx.fillStyle="#253a24";
+  ctx.fillRect(z.x-9,z.y+8,18,4);
+  ctx.fillStyle="#789b56";
+  ctx.fillRect(z.x-7,z.y-9,14,18);
+  ctx.fillStyle="#a5c477";
+  ctx.fillRect(z.x-6,z.y-13,12,8);
+  ctx.fillStyle="#e9e9c2";
+  ctx.fillRect(z.x-4,z.y-10,2,2);
+  ctx.fillRect(z.x+2,z.y-10,2,2);
+ }
+
+ drawCharacter(player.x,player.y,"#d4b86e");
+ ctx.restore();
+}
+
+function shoot(){
+ if(!playing||player.ammo<=0||reloading||!zombies.length)return;
+ let target=zombies.reduce((a,b)=>
+  Math.hypot(a.x-player.x,a.y-player.y)<
+  Math.hypot(b.x-player.x,b.y-player.y)?a:b
+ );
+ let dx=target.x-player.x,dy=target.y-player.y;
+ let d=Math.hypot(dx,dy);
+ bullets.push({x:player.x,y:player.y,vx:dx/d*340,vy:dy/d*340});
+ player.ammo--;
+}
+
+function reload(){
+ if(!playing||reloading||player.ammo===12)return;
+ reloading=true;
+ setTimeout(()=>{
+  if(playing){player.ammo=12;}
+  reloading=false;
+ },1500);
+}
+document.getElementById("reload").onclick=reload;
+
+function update(dt){
+ if(!playing||dead)return;
+
+ player.x+=joy.x*100*dt;
+ player.y+=joy.y*100*dt;
+
+ if(shooting&&performance.now()-lastShot>400){
+  shoot();lastShot=performance.now();
+ }
+
+ for(let z of zombies){
+  let dx=player.x-z.x,dy=player.y-z.y;
+  let d=Math.hypot(dx,dy);
+  if(d>17){
+   z.x+=dx/d*z.speed*dt;
+   z.y+=dy/d*z.speed*dt;
+  }else{
+   player.hp-=13*dt;
+  }
+ }
+
+ for(let b of bullets){
+  b.x+=b.vx*dt;b.y+=b.vy*dt;
+  for(let z of zombies){
+   if(!b.dead&&Math.hypot(b.x-z.x,b.y-z.y)<15){
+    z.hp--;b.dead=true;
+    if(z.hp<=0)kills++;
+   }
+  }
+ }
+
+ bullets=bullets.filter(b=>!b.dead);
+ zombies=zombies.filter(z=>z.hp>0);
+
+ if(zombies.length===0){
+  wave++;
+  for(let i=0;i<Math.min(4+wave*2,24);i++)spawnZombie();
+ }
+
+ if(player.hp<=0){
+  player.hp=0;dead=true;playing=false;
+  document.getElementById("message").textContent="GAME OVER";
+  document.getElementById("menu").style.display="flex";
+  document.getElementById("tutorial").innerHTML=
+  "<h2>پایان بازی!</h2><p>موج: "+wave+"</p><p>زامبی‌های شکست‌خورده: "+kills+"</p>";
+  document.getElementById("start").textContent="شروع دوباره";
+  document.getElementById("hud").style.display="none";
+  document.getElementById("joystick").style.display="none";
+  document.getElementById("shoot").style.display="none";
+  document.getElementById("reload").style.display="none";
+ }
+
+ document.getElementById("hp").textContent=Math.ceil(player.hp);
+ document.getElementById("ammo").textContent=player.ammo;
+ document.getElementById("wave").textContent=wave;
+}
+
+const joystick=document.getElementById("joystick");
+const stick=document.getElementById("stick");
+let activePointer=null;
+
+joystick.addEventListener("pointerdown",e=>{
+ activePointer=e.pointerId;
+ joystick.setPointerCapture(e.pointerId);
+ moveJoy(e);
+});
+joystick.addEventListener("pointermove",e=>{
+ if(e.pointerId===activePointer)moveJoy(e);
+});
+function moveJoy(e){
+ let r=joystick.getBoundingClientRect();
+ let x=e.clientX-r.left-56,y=e.clientY-r.top-56;
+ let d=Math.hypot(x,y);
+ if(d>35){x=x/d*35;y=y/d*35}
+ joy.x=x/35;joy.y=y/35;
+ stick.style.left=(32+x)+"px";
+ stick.style.top=(32+y)+"px";
+}
+function stopJoy(){
+ activePointer=null;joy.x=joy.y=0;
+ stick.style.left="32px";stick.style.top="32px";
+}
+joystick.addEventListener("pointerup",stopJoy);
+joystick.addEventListener("pointercancel",stopJoy);
+
+const shootBtn=document.getElementById("shoot");
+shootBtn.addEventListener("pointerdown",e=>{
+ e.preventDefault();shooting=true;
+});
+shootBtn.addEventListener("pointerup",()=>shooting=false);
+shootBtn.addEventListener("pointercancel",()=>shooting=false);
+shootBtn.addEventListener("lostpointercapture",()=>shooting=false);
+
+let previous=performance.now();
+function loop(now){
+ let dt=Math.min((now-previous)/1000,.04);
+ previous=now;
+ update(dt);draw();
+ requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
